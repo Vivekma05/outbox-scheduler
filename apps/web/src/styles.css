@@ -1,0 +1,66 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Segoe UI", Arial, sans-serif;
+  --color-outbox-green: #00a83b;
+}
+
+:root {
+  font-family: var(--font-sans);
+  color: #202922;
+  background: #fafcfb;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; }
+button, a { -webkit-tap-highlight-color: transparent; }
+button { font: inherit; }
+button:focus-visible, a:focus-visible { outline: 3px solid #008a31; outline-offset: 5px; }
+::selection { background: #c9eed8; }
+
+.login-page { display: flex; flex-direction: column; min-height: 100svh; }
+.page-header { display: flex; align-items: center; justify-content: space-between; padding: 30px 48px; gap: 24px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; color: #202922; text-decoration: none; font-size: 25px; font-weight: 700; letter-spacing: -1.3px; }
+.brand-symbol { width: 32px; height: 32px; display: grid; place-items: center; border: 1px solid #cde7d6; border-radius: 9px; color: #009b38; background: #ecf8f0; }
+.brand-symbol svg { width: 22px; height: 22px; }
+.brand-period { color: #00a83b; }
+.header-caption { color: #8a938d; font-size: 12px; }
+.login-main { flex: 1; display: grid; place-items: center; padding: 56px 24px 88px; }
+.login-content { width: 100%; max-width: 396px; }
+.workspace-label { display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 10px; letter-spacing: 2px; color: #75867b; font-weight: 600; margin-bottom: 22px; }
+.workspace-label > span { width: 5px; height: 5px; border-radius: 50%; background: #00a83b; box-shadow: 0 0 0 4px #e9f6ed; }
+.login-card { border: 1px solid #e5ebe7; border-radius: 12px; background: white; padding: 38px 32px 24px; text-align: center; box-shadow: 0 2px 4px #14251a02, 0 16px 48px -24px #14251a10; }
+.welcome-icon { display: grid; place-items: center; width: 52px; height: 52px; margin: 0 auto 23px; border: 1px solid #d6eddf; background: #f0faf4; border-radius: 14px; color: #009a36; }
+.welcome-icon svg { width: 32px; height: 32px; }
+h1 { font-size: 26px; font-weight: 600; letter-spacing: -0.9px; line-height: 1.25; margin: 0 0 12px; }
+.login-description { font-size: 13px; line-height: 1.8; color: #839087; margin: 0 0 30px; }
+.google-button { display: flex; align-items: center; justify-content: center; gap: 11px; width: 100%; min-height: 45px; padding: 11px 14px; border: 1px solid #d2ebdd; background: #e7f6ed; color: #215b36; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; position: relative; }
+.google-button:hover:not(:disabled) { background: #dbf0e3; border-color: #a9d8bc; }
+.google-button:active:not(:disabled) { background: #cfebda; }
+.button-arrow { position: absolute; right: 14px; font-size: 16px; color: #6a9c7d; font-weight: 400; }
+.card-divider { height: 1px; background: #f0f3f1; margin: 28px 0 20px; }
+.login-note { display: flex; justify-content: center; align-items: center; gap: 6px; color: #8e9992; font-size: 10px; line-height: 1.7; margin: 0; }
+.login-note svg { width: 14px; height: 14px; flex-shrink: 0; }
+.below-card { text-align: center; font-size: 11px; color: #9aa49e; margin: 22px 0 0; }
+.page-footer { padding: 24px 48px; display: flex; align-items: center; justify-content: space-between; gap: 20px; color: #9aa49e; font-size: 10px; }
+.footer-wordmark { font-size: 9px; letter-spacing: 2px; font-weight: 600; }
+.error-message { color: #ac3636; background: #fdf4f3; border: 1px solid #f4dddd; border-radius: 5px; padding: 10px; font-size: 12px; line-height: 1.6; text-align: left; margin: 14px 0 0; }
+.spinner { width: 17px; height: 17px; border: 2px solid #b6d9c3; border-top-color: #008a31; border-radius: 50%; animation: spin 0.7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+@media (max-width: 540px) {
+  .page-header { padding: 24px; }
+  .header-caption { display: none; }
+  .login-main { padding: 36px 20px 60px; }
+  .login-card { padding: 34px 24px 24px; }
+  .page-footer { padding: 20px 24px; }
+  .footer-wordmark { letter-spacing: 1px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
