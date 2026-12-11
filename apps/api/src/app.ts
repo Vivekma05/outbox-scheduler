@@ -10,6 +10,7 @@ import type { Pool } from 'pg';
 import { AuthStore } from './auth/store.js';
 import { schedulerRoutes } from './scheduler/routes.js';
 import { loadSenders } from './scheduler/senders.js';
+import { slackRoutes } from './slack/routes.js';
 
 export function createApp(config: AppConfig, pool: Pool, provider: GoogleProvider | undefined = googleProvider(config),
   senders = loadSenders(config.ETHEREAL_SENDERS_FILE)) {
@@ -39,6 +40,7 @@ export function createApp(config: AppConfig, pool: Pool, provider: GoogleProvide
 
   app.use('/api/auth', authRoutes(config, store, provider));
   app.use('/api/mail', schedulerRoutes(pool, config, store, senders));
+  app.use('/api/integrations/slack', slackRoutes(config, pool, store));
 
   app.use((_req, res) => {
     res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Endpoint not found.' } });

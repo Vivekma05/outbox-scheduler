@@ -43,8 +43,14 @@ export async function admit(pool: Pool, id: string, limits: Limits): Promise<Adm
     const max = limits.MAX_EMAILS_PER_HOUR_PER_SENDER;
     async function recordLimit(scope: string) {
       await db.query(
-        'INSERT INTO limit_events(user_id,sender,scope,hour_window) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING',
-        [mail!.user_id, mail!.sender, scope, new Date(window)],
+        `WITH hit AS (
+           INSERT INTO limit_events(user_id,sender,scope,hour_window) VALUES ($1,$2,$3,$4)
+           ON CONFLICT DO NOTHING RETURNING user_id,sender,scope,hour_window
+         )
+         INSERT INTO slack_alerts(connection_id,sender,hour_window,sender_limit)
+         SELECT c.id,hit.sender,hit.hour_window,$5 FROM hit JOIN slack_connections c USING (user_id)
+         WHERE hit.scope='sender' ON CONFLICT DO NOTHING`,
+        [mail!.user_id, mail!.sender, scope, new Date(window), max],
       );
     }
     if (senderUsed >= max || batchUsed >= mail.hourly_limit) {

@@ -183,6 +183,8 @@
 .queue-view dl > div { display: flex; justify-content: space-between; padding: 16px 0; border-bottom: 1px solid var(--rule); }
 .queue-view dt { text-transform: capitalize; }
 .queue-view dd { font-variant-numeric: tabular-nums; font-weight: 550; }
+.slack-view > p { margin: 12px 0; }
+.slack-actions { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; margin-top: 22px; }
 
 @media (max-width: 1050px) {
   .mailbox { grid-template-columns: 218px minmax(0,1fr); }

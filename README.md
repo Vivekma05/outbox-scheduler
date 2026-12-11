@@ -2,7 +2,7 @@
 
 A full-stack email scheduling assignment for Outbox Labs. Built incrementally with TypeScript, Express, React, and Tailwind CSS.
 
-## Current milestone — email dashboard
+## Email scheduling and Slack notifications
 
 Implemented:
 
@@ -110,7 +110,7 @@ The first submission returns HTTP 201 with `id` and `recipientCount`. Retry with
 - **Persistence.** A single PostgreSQL transaction writes the campaign and up to 5,000 normalized, deduplicated deliveries, subject to the 1 MB request limit. Delivery rows also serve as the transactional outbox. The API can accept work while Redis or the worker is offline.
 - **Ordering and load.** The worker checks the outbox every second, claims up to 200 campaign heads using `SKIP LOCKED`, and adds delayed BullMQ jobs keyed by delivery UUID. A 1,000-recipient campaign keeps its order with one outstanding job at a time. Separate campaigns can progress in parallel. No cron service is required. The scheduled time is the earliest eligible time. Queue backlog, polling, throttling and SMTP latency can move actual delivery later.
 - **Recovery.** Redis uses AOF with a one-second flush interval. A publisher crash leaves a five-second claim. The relay checks overdue jobs again after 30 seconds and republishes pending work on worker restart. The delivery UUID deduplicates queue entries. The worker checks the database status under a row lock before touching SMTP.
-- **Concurrency and quotas.** Each worker defaults to five concurrent jobs. All processes share a PostgreSQL row per physical sender. One worker at a time reserves that mailbox. Once SMTP finishes the mailbox waits at least two seconds or the selected campaign delay, whichever is longer. Quotas count admitted attempts, including rejected attempts, against the campaign limit and the sender cap (default 200 per fixed UTC hour). Overflow moves to the next UTC hour using BullMQ delayed jobs. Thresholds are recorded in `limit_events` for the later Slack integration.
+- **Concurrency and quotas.** Each worker defaults to five concurrent jobs. All processes share a PostgreSQL row per physical sender. One worker at a time reserves that mailbox. Once SMTP finishes the mailbox waits at least two seconds or the selected campaign delay, whichever is longer. Quotas count admitted attempts, including rejected attempts, against the campaign limit and the sender cap (default 200 per fixed UTC hour). Overflow moves to the next UTC hour using BullMQ delayed jobs. At the sender threshold, the same transaction records the event and queues an alert for the affected account’s connected Slack channel.
 - **Retries.** Temporary SMTP rejections retry after 5 and 10 seconds, subject to quotas. Permanent rejections finish as `failed`. A dropped connection after handoff or a worker crash can leave SMTP acceptance ambiguous. After five minutes the relay marks an abandoned handoff `uncertain` for manual review. This favors avoiding duplicate messages at the cost of potentially leaving an unconfirmed email unsent. The deterministic Message-ID can help identify a delivery in Ethereal.
 
 Set `REDIS_URL`, `WORKER_CONCURRENCY`, `MIN_SEND_DELAY_MS` and `MAX_EMAILS_PER_HOUR_PER_SENDER` consistently across instances. The defaults are in `.env.example`.
@@ -197,19 +197,26 @@ Reference: [Google web-server OAuth](https://developers.google.com/identity/prot
 
 ### Slack
 
-1. Create a Slack application in a workspace where you can install apps.
-2. Enable **Incoming Webhooks** and add the `incoming-webhook` bot scope.
-3. Configure an allowed redirect URI matching `SLACK_REDIRECT_URI`. Slack requires HTTPS; use an HTTPS tunnel to the local API and the same full callback URL in both configurations.
-4. Set `SLACK_CLIENT_ID` and `SLACK_CLIENT_SECRET` in `.env`.
+1. In [Slack app management](https://api.slack.com/apps), select **Create New App → From scratch** and choose your workspace. Turn on **Incoming Webhooks**. Under **OAuth & Permissions**, check that **Bot Token Scopes** includes `incoming-webhook`.
+2. For local development, forward an HTTPS callback to the API on port 4000. For example, with ngrok installed and signed in, run `ngrok http 4000` and keep that terminal open. In **OAuth & Permissions → Redirect URLs**, register the HTTPS forwarding URL followed by `/api/integrations/slack/callback` and save it. Copy that exact URL to `SLACK_REDIRECT_URI` in the root `.env`. The callback returns your browser to the signed-in workspace at `WEB_ORIGIN`. In production, proxy `/api` on that origin to the API.
+3. Copy **Client ID** and **Client Secret** from **Basic Information → App Credentials** to `SLACK_CLIENT_ID` and `SLACK_CLIENT_SECRET` in `.env`. Run `node scripts/init-slack-key.mjs` to generate the local encryption key once. All API and worker instances must use the same stable key.
+4. Run `npm run db:migrate` and restart `npm run dev` and `npm run worker` after changing the environment. Open the dashboard at `http://localhost:5173`, sign in, then choose **Account menu → Slack notifications → Connect Slack**. Select the channel in Slack and approve. Check the workspace and channel shown in Outbox.
 
-Reference: [Slack OAuth installation](https://docs.slack.dev/authentication/installing-with-oauth/).
+The API requests only the incoming webhook scope. It binds each ten-minute OAuth attempt to its initiating account and session. It encrypts the webhook with AES-256-GCM before writing it to PostgreSQL. Disconnect removes the local credential and pending alerts. To revoke the Slack installation itself, remove the app in Slack. [Slack OAuth guide](https://docs.slack.dev/authentication/installing-with-oauth/) · [Incoming webhooks](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/)
 
-The later integration will authorize each user through Slack and store the resulting connection. No messages are sent in this milestone.
+The worker checks for pending alerts every second. A connected account gets one event per sender and UTC hour when it consumes the last available slot or encounters an already exhausted shared sender. Lower campaign limits still defer delivery independently. An account connected after a limit event starts receiving alerts for new events. Slack rate limits and network failures use bounded retries, independently of SMTP. Slack incoming webhooks have no idempotency key, so a crash after Slack accepts a post but before PostgreSQL commits can duplicate that alert.
 
-## Planned milestones
+### Five-minute demo
+
+1. Use a test channel and a fresh test sender for the current UTC hour. Set `MAX_EMAILS_PER_HOUR_PER_SENDER=1` in the local environment and restart the API and worker. Connect Slack before scheduling.
+2. Compose one campaign with two distinct test addresses. Choose a start time about a minute ahead, then open **Scheduled** and show both rows.
+3. While the messages are still scheduled, stop the API and worker. Restart both with the same database and Redis instance. When the first send finishes, show the **Sent** row and open its Ethereal preview. The second recipient waits for the next UTC hour.
+4. Show the timestamped notification in the selected Slack channel, then open **Slack notifications → Refresh status**. The alert identifies the sender, its hourly cap and the reset time. Restore the normal sender cap and restart the processes after recording.
+
+## Milestones
 
 1. **Foundation** — workspace, local services, API skeleton, login UI.
 2. **Authentication and data model (implemented)** — Google OAuth, persistent sessions, migrations, user isolation.
 3. **Reliable delivery (implemented)** — transactional outbox, BullMQ worker, Ethereal senders, restart handling, distributed throttling, and explicit handling of ambiguous SMTP delivery.
 4. **Email dashboard (implemented)** — compose, lead-file parsing, scheduled/sent views, search, and queue visibility.
-5. **Slack and verification** — OAuth, live rate-limit alerts, integration tests, restart/load checks, and demo instructions.
+5. **Slack and verification** — per-account OAuth installation, channel management, durable rate-limit alerts, integration and browser tests, and a demo walkthrough.

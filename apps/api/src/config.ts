@@ -13,6 +13,13 @@ const schema = z.object({
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }).default('postgresql://outbox:outbox_local_only@localhost:5432/outbox'),
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
+  SLACK_CLIENT_ID: z.string().optional(),
+  SLACK_CLIENT_SECRET: z.string().optional(),
+  SLACK_REDIRECT_URI: z.union([z.literal(''), z.url({ protocol: /^https$/ }).refine(raw => {
+    const url = new URL(raw);
+    return url.pathname === '/api/integrations/slack/callback' && !url.search && !url.hash && !url.username && !url.password;
+  })]).optional(),
+  TOKEN_ENCRYPTION_KEY: z.union([z.literal(''), z.base64().length(44).refine(key => Buffer.from(key, 'base64').length === 32)]).optional(),
   GOOGLE_REDIRECT_URI: z.url().default('http://localhost:4000/api/auth/google/callback'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }).default('redis://127.0.0.1:6379'),

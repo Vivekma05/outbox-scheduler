@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { Activity, ChevronDown, Clock3, LogOut, Send } from 'lucide-react';
+import { Activity, ChevronDown, Clock3, LogOut, MessageSquare, Send } from 'lucide-react';
+import { SlackView } from './SlackView';
 import { Avatar, Notice, usePopover } from './MailUI';
 import { MailList } from './MailList';
 import { MessageView } from './MessageView';
@@ -63,6 +64,7 @@ export function Workspace({ account, pending, error, onLogout }: Props) {
   </Suspense>;
   if (action === 'read' && id) return <MessageView id={id} account={account} onBack={back} />;
   if (action === 'queue') return <QueueView onBack={back} />;
+  if (action === 'slack') return <SlackView result={id} onBack={back} />;
 
   return <div className="mail-app mailbox">
     <header className="mail-rail">
@@ -76,6 +78,7 @@ export function Workspace({ account, pending, error, onLogout }: Props) {
           </button>
           {menu.open && <div className="mail-popover account-options">
             <button onClick={() => navigate(folder + '/queue')}><Activity />Live queue</button>
+            <button onClick={() => navigate(folder + '/slack')}><MessageSquare />Slack notifications</button>
             <button disabled={pending} onClick={onLogout}><LogOut />{pending ? 'Signing out…' : 'Sign out'}</button>
           </div>}
         </div>
