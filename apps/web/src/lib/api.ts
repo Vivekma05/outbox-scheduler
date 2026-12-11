@@ -15,6 +15,9 @@ export async function api<T>(path: string, options?: RequestInit): Promise<T> {
     throw new ApiError('Unable to connect. Please check your connection and try again.', 0);
   }
   if (!response.ok) {
+    if (response.status === 401 && path.startsWith('/mail/')) {
+      location.replace('/?signin=expired');
+    }
     const body = await response.json().catch(() => ({})) as ErrorResponse;
     throw new ApiError(body.error?.message ?? 'Unable to complete the request. Please try again.', response.status);
   }

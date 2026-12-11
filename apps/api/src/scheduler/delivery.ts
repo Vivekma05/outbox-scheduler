@@ -1,8 +1,12 @@
 import type { Pool, PoolClient } from 'pg';
 import type { AppConfig } from '../config.js';
 import { transaction } from '../db.js';
+import type { Attachment } from './content.js';
 
-export interface Outgoing { id: string; sender: string; recipient: string; subject: string; body: string }
+export interface Outgoing {
+  id: string; sender: string; recipient: string; subject: string; body: string;
+  html: string | null; attachments: Attachment[];
+}
 type Candidate = Outgoing & {
   status: string; due_at: Date; user_id: string; campaign_id: string; delay_ms: number;
   hourly_limit: number; hour_window: Date | null; used: number; attempts: number;
@@ -21,7 +25,7 @@ export async function admit(pool: Pool, id: string, limits: Limits): Promise<Adm
   return transaction(pool, async db => {
     const result = await db.query<Candidate>(
       `SELECT d.id,d.status,d.recipient,d.due_at,d.attempts,d.campaign_id,c.sender,c.user_id,c.subject,c.body,
-              c.hourly_limit,c.hour_window,c.used,c.delay_ms
+              c.hourly_limit,c.hour_window,c.used,c.delay_ms,c.html,c.attachments
        FROM deliveries d JOIN campaigns c ON c.id=d.campaign_id WHERE d.id=$1 FOR UPDATE OF d,c`, [id],
     );
     const mail = result.rows[0];

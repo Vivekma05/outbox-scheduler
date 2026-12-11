@@ -33,6 +33,10 @@ export function etherealTransport(senders: Senders) {
     if (!transport) throw Object.assign(new Error('Sender unavailable'), { code: 'ENOSENDER' });
     const info = await transport.sendMail({
       from: mail.sender, to: mail.recipient, subject: mail.subject, text: mail.body,
+      html: mail.html || undefined,
+      attachments: mail.attachments.map(file => ({
+        filename: file.name, contentType: file.mime, content: Buffer.from(file.data, 'base64'),
+      })),
       messageId: '<' + mail.id + '@outbox.invalid>',
     });
     return nodemailer.getTestMessageUrl(info) || null;

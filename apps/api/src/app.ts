@@ -29,6 +29,7 @@ export function createApp(config: AppConfig, pool: Pool, provider: GoogleProvide
       },
     },
   }));
+  app.use('/api/mail/schedules', express.json({ limit: '7mb' }));
   app.use(express.json({ limit: '1mb' }));
 
   // Liveness only. Infrastructure readiness is added with the data layer.

@@ -28,7 +28,7 @@ export function App() {
         const { user } = await api<{ user: Account }>('/auth/me');
         if (!active) return;
         setAccount(user);
-        history.replaceState(null, '', '/dashboard');
+        history.replaceState(null, '', '/dashboard' + location.hash);
       } catch (cause) {
         if (!active) return;
         if (!(cause instanceof ApiError && cause.status === 401)) {

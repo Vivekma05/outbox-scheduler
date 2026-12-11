@@ -38,6 +38,9 @@ test('a connection failure is readable and lets the user retry', async ({ page }
 test('restores the account header on reload and signs out', async ({ page }) => {
   let signedIn = true;
   const user = { id: 'fixture', name: 'Alex Park', email: 'alex@example.test', avatar: null };
+  await page.route('**/api/mail/emails?**', route => route.fulfill({
+    json: { items: [], counts: { scheduled: 0, sent: 0 }, nextOffset: null },
+  }));
   await page.route('**/api/auth/me', route => route.fulfill(
     signedIn ? { json: { user } } : { status: 401, json: { error: { code: 'SIGNED_OUT' } } },
   ));
@@ -52,6 +55,7 @@ test('restores the account header on reload and signs out', async ({ page }) => 
   const header = page.getByRole('banner');
   await expect(header.getByText(user.name)).toBeVisible();
   await expect(header.getByText(user.email)).toBeVisible();
+  await header.getByRole('button', { name: 'Account menu' }).click();
   await header.getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL('/');
   await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();

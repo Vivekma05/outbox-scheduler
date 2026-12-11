@@ -10,6 +10,7 @@ import { migrate } from '../db.js';
 import { admit, deliver, type Outgoing } from './delivery.js';
 import { deliveryWorker, publish, recoverStale, redisConnection, relay } from './queue.js';
 import { schedule } from './schedules.js';
+import { MailSearch } from './search.js';
 
 const connectionString = process.env.TEST_DATABASE_URL;
 const redisUrl = process.env.TEST_REDIS_URL;
@@ -17,6 +18,8 @@ const schema = 'delivery_test_' + randomUUID().replaceAll('-', '');
 const config = parseConfig({
   NODE_ENV: 'test', LOG_LEVEL: 'silent', MIN_SEND_DELAY_MS: '35',
   MAX_EMAILS_PER_HOUR_PER_SENDER: '10', REDIS_URL: redisUrl,
+  ELASTICSEARCH_URL: process.env.TEST_ELASTICSEARCH_URL,
+  ELASTICSEARCH_INDEX: schema,
 });
 const sender = 'test@ethereal.email';
 const requestBody = {
@@ -44,6 +47,9 @@ describe.skipIf(!connectionString)('persistent mail delivery', () => {
   });
 
   afterAll(async () => {
+    if (process.env.TEST_ELASTICSEARCH_URL) {
+      await fetch(config.ELASTICSEARCH_URL + '/' + schema, { method: 'DELETE' });
+    }
     await pool.end();
     await admin.query('DROP SCHEMA IF EXISTS ' + schema + ' CASCADE');
     await admin.end();
@@ -82,6 +88,38 @@ describe.skipIf(!connectionString)('persistent mail delivery', () => {
     expect(inbox.body.nextOffset).toBe(50);
     const other = await request(app).get('/api/mail/emails').set('Cookie', otherCookie).expect(200);
     expect(other.body.items).toEqual([]);
+  });
+
+  it('finds a rich email before and after indexing and protects its detail and star', async () => {
+    const file = { name: 'brief.pdf', mime: 'application/pdf', data: Buffer.from('%PDF-1.4\n%%EOF').toString('base64') };
+    const created = await request(app).post('/api/mail/schedules').set('Cookie', cookie)
+      .set('Origin', config.WEB_ORIGIN).set('Idempotency-Key', 'dashboard')
+      .send({ ...requestBody, subject: 'Quarterly brief', html: '<p><strong>Hello</strong></p>', attachments: [file] }).expect(201);
+    const lookup = () => request(app).get('/api/mail/emails?q=arterly').set('Cookie', cookie).expect(200);
+    const first = await lookup();
+    expect(first.body.items).toHaveLength(1);
+    const id = first.body.items[0].id;
+    if (process.env.TEST_ELASTICSEARCH_URL) {
+      const search = new MailSearch(config);
+      await search.ensureIndex();
+      await search.indexBatch(pool);
+      expect((await search.find(userId, 'arterly')).campaigns).toContain(created.body.id);
+      expect((await lookup()).body.items[0].id).toBe(id);
+    }
+    const path = '/api/mail/emails/' + id;
+    await request(app).get(path).set('Cookie', otherCookie).expect(404);
+    const detail = await request(app).get(path).set('Cookie', cookie).expect(200);
+    expect(detail.body).toMatchObject({ html: '<p><strong>Hello</strong></p>', attachments: [file] });
+    const star = (session: string) => request(app).put(path + '/star').set('Origin', config.WEB_ORIGIN)
+      .set('Cookie', session).send({ starred: true });
+    await star(otherCookie).expect(404);
+    await star(cookie).expect(200);
+    const saved = await request(app).get('/api/mail/emails?starred=true').set('Cookie', cookie).expect(200);
+    expect(saved.body.items.map((row: { id: string }) => row.id)).toEqual([id]);
+    if (redisUrl) {
+      const queue = await request(app).get('/api/mail/queue').set('Cookie', cookie).expect(200);
+      expect(queue.body.counts).toHaveProperty('delayed');
+    }
   });
 
   it('shares a fixed hourly budget across campaigns and workers and delays overflow', async () => {

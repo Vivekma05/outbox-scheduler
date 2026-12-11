@@ -2,7 +2,7 @@
 
 A full-stack email scheduling assignment for Outbox Labs. Built incrementally with TypeScript, Express, React, and Tailwind CSS.
 
-## Current milestone: reliable email delivery
+## Current milestone — email dashboard
 
 Implemented:
 
@@ -18,7 +18,11 @@ Implemented:
 - An authenticated scheduling API, per-user scheduled and sent lists, and an independent BullMQ worker.
 - Multiple Ethereal test mailboxes, delivery previews, per-mailbox throttling and per-campaign limits.
 
-The compose and list screens, Elasticsearch search, queue dashboard and Slack notifications are planned for later milestones.
+The dashboard opens the Scheduled folder. Choose Compose to enter recipients or import a CSV or text file. The composer accepts formatted text and up to five PDF, PNG or JPEG attachments totalling 3 MB. Choose the clock to schedule a local date and time. Send queues a message for the next available delivery slot.
+
+Open a row to read the message and download attachments. Search matches the recipient, sender, subject and body within your account. The funnel filters by star or delivery status. Open the account menu and select Live queue to see shared BullMQ counts and connected workers.
+
+The API indexes new campaigns and recipients in Elasticsearch. PostgreSQL serves new messages while indexing catches up and handles searches during an Elasticsearch outage. Docker Compose starts Elasticsearch on port 9200. Set `ELASTICSEARCH_URL` when using a separate installation. To rebuild after deleting the index, stop the API, set `campaigns.indexed_at` to NULL for the affected campaigns, then restart the API.
 
 ## Run locally
 
@@ -65,6 +69,8 @@ Open http://localhost:5173 and choose **Continue with Google**. The callback ope
 
 Use `npm run infra:up` for the complete Compose stack including Elasticsearch. Stop Compose with `npm run infra:down`. Named volumes retain the data.
 
+On Windows with the standalone Elasticsearch 8.17.0 distribution extracted under `.local/elasticsearch-8.17.0`, run `powershell -ExecutionPolicy RemoteSigned -File scripts/local-search.ps1` in a separate terminal.
+
 These Docker settings are for local development. Ports bind to localhost. Elasticsearch security is disabled locally, and PostgreSQL has a development password; configure production authentication and secrets before exposing any service.
 
 ## Scheduling API
@@ -77,6 +83,11 @@ Sign in at `http://localhost:5173` and use the session cookie on the following r
 | `POST /api/mail/schedules` | One durable campaign and one delivery per distinct address |
 | `GET /api/mail/emails?view=scheduled&offset=0` | Scheduled or in-flight deliveries, earliest due time first |
 | `GET /api/mail/emails?view=sent&offset=0` | Sent, failed and uncertain deliveries, most recent first |
+| `GET /api/mail/emails/:id` | Full message, delivery status and attachments for one recipient |
+| `PUT /api/mail/emails/:id/star` | Set the current user's star with a boolean `starred` field |
+| `GET /api/mail/queue` | Shared BullMQ job counts, paused state and worker count |
+
+Both folder endpoints accept `q`, `starred=true` and `status`. Responses include folder counts and a `nextOffset` for pagination.
 
 For example, send the following JSON with `Content-Type: application/json` and an `Idempotency-Key` such as `demo-001`. Replace the sender with an address from the first route and choose an ISO timestamp with a time zone. Past times become eligible immediately.
 
@@ -116,6 +127,7 @@ This runs TypeScript checks, API tests, and production builds. Set `TEST_DATABAS
 # For the local Windows cluster started above:
 $env:TEST_DATABASE_URL='postgresql://outbox:outbox_local_only@127.0.0.1:55432/postgres'
 $env:TEST_REDIS_URL='redis://127.0.0.1:6379'
+$env:TEST_ELASTICSEARCH_URL='http://127.0.0.1:9200'
 npm run check
 ```
 
@@ -136,7 +148,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-Playwright exercises the anonymous session route and uses browser fixtures for identity, denial, unavailable configuration, and network failures. It runs desktop and mobile viewports.
+Playwright checks session restoration, sign-out, folder navigation, a message search, lead imports, formatting, scheduling and retry behavior on desktop and mobile. Browser fixtures provide the sample mailbox. The integration suite checks the authenticated routes against PostgreSQL, Redis and Elasticsearch when their test URLs are set.
 
 ## Structure
 
@@ -199,5 +211,5 @@ The later integration will authorize each user through Slack and store the resul
 1. **Foundation** — workspace, local services, API skeleton, login UI.
 2. **Authentication and data model (implemented)** — Google OAuth, persistent sessions, migrations, user isolation.
 3. **Reliable delivery (implemented)** — transactional outbox, BullMQ worker, Ethereal senders, restart handling, distributed throttling, and explicit handling of ambiguous SMTP delivery.
-4. **Email dashboard** — compose, lead-file parsing, scheduled/sent views, search, and queue visibility.
+4. **Email dashboard (implemented)** — compose, lead-file parsing, scheduled/sent views, search, and queue visibility.
 5. **Slack and verification** — OAuth, live rate-limit alerts, integration tests, restart/load checks, and demo instructions.
