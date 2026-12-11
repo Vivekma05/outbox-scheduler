@@ -4,8 +4,11 @@ import express, { type ErrorRequestHandler } from 'express';
 import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
 import type { AppConfig } from './config.js';
+import { authRoutes } from './auth/routes.js';
+import { googleProvider, type GoogleProvider } from './auth/google.js';
+import type { AuthStore } from './auth/store.js';
 
-export function createApp(config: AppConfig) {
+export function createApp(config: AppConfig, store: AuthStore, provider: GoogleProvider | undefined = googleProvider(config)) {
   const app = express();
   app.disable('x-powered-by');
   app.use(helmet());
@@ -13,7 +16,7 @@ export function createApp(config: AppConfig) {
   app.use(pinoHttp({
     level: config.LOG_LEVEL,
     genReqId: () => randomUUID(),
-    redact: ['req.headers.authorization', 'req.headers.cookie', 'res.headers.set-cookie'],
+    redact: ['req.headers.authorization', 'req.headers.cookie', 'res.headers.set-cookie', 'res.headers.location'],
     // OAuth callback URLs will carry credentials; keep query strings out of logs.
     serializers: {
       req(req) {
@@ -28,14 +31,7 @@ export function createApp(config: AppConfig) {
     res.json({ status: 'ok', service: 'outbox-api', version: '0.1.0' });
   });
 
-  app.get('/api/auth/google', (_req, res) => {
-    res.status(501).json({
-      error: {
-        code: 'AUTH_NOT_IMPLEMENTED',
-        message: 'Google sign-in is not available yet.',
-      },
-    });
-  });
+  app.use('/api/auth', authRoutes(config, store, provider));
 
   app.use((_req, res) => {
     res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Endpoint not found.' } });

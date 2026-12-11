@@ -1,10 +1,13 @@
 import { createApp } from './app.js';
 import { parseConfig } from './config.js';
 import pino from 'pino';
+import { openDatabase } from './db.js';
+import { AuthStore } from './auth/store.js';
 
 const config = parseConfig(process.env);
 const log = pino({ level: config.LOG_LEVEL });
-const app = createApp(config);
+const pool = openDatabase(config.DATABASE_URL);
+const app = createApp(config, new AuthStore(pool));
 const server = app.listen(config.PORT, config.HOST, () => {
   log.info({ host: config.HOST, port: config.PORT }, 'Outbox API listening');
 });
@@ -21,7 +24,8 @@ function shutdown(signal: string) {
   log.info({ signal }, 'Shutting down API');
   const timeout = setTimeout(() => process.exit(1), 10_000);
   timeout.unref();
-  server.close((error) => {
+  server.close(async (error) => {
+    await pool.end();
     clearTimeout(timeout);
     process.exitCode = error ? 1 : 0;
   });

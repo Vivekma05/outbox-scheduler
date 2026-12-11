@@ -10,11 +10,27 @@ const schema = z.object({
   HOST: z.string().default('127.0.0.1'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   WEB_ORIGIN: z.url().default('http://localhost:5173'),
+  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }).default('postgresql://outbox:outbox_local_only@localhost:5432/outbox'),
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
+  GOOGLE_REDIRECT_URI: z.url().default('http://localhost:4000/api/auth/google/callback'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
 
 export function parseConfig(env: Record<string, string | undefined>) {
-  return schema.parse(env);
+  const config = schema.parse(env);
+  const web = new URL(config.WEB_ORIGIN);
+  const callback = new URL(config.GOOGLE_REDIRECT_URI);
+  if (!['https:', 'http:'].includes(web.protocol) || web.hostname !== callback.hostname ||
+      web.protocol !== callback.protocol || (config.NODE_ENV === 'production' && web.protocol !== 'https:')) {
+    throw new Error('Use the same hostname and protocol for the web origin and OAuth callback. Production requires HTTPS.');
+  }
+  if (callback.pathname !== '/api/auth/google/callback' || callback.search || callback.hash ||
+      web.pathname !== '/' || web.search || web.hash) {
+    throw new Error('Check WEB_ORIGIN and the Google OAuth callback path.');
+  }
+  config.WEB_ORIGIN = web.origin;
+  return config;
 }
 
 export type AppConfig = ReturnType<typeof parseConfig>;

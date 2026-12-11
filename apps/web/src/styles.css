@@ -52,6 +52,23 @@ h1 { font-size: 26px; font-weight: 600; letter-spacing: -0.9px; line-height: 1.2
 .spinner { width: 17px; height: 17px; border: 2px solid #b6d9c3; border-top-color: #008a31; border-radius: 50%; animation: spin 0.7s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+.account-page { min-height: 100svh; }
+.account-header { background: #fff; border-bottom: 1px solid #e5ebe7; display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; padding: 20px clamp(20px, 5vw, 72px); }
+.account-actions { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.avatar { flex: none; width: 36px; height: 36px; border-radius: 50%; object-fit: cover; }
+.initials { display: grid; place-items: center; background: #e7f6ed; color: #215b36; font-weight: 600; }
+.account-name { display: grid; font-size: 14px; min-width: 0; overflow-wrap: anywhere; }
+.account-name span { font-size: 12px; color: #516259; }
+.quiet-button { border: 1px solid #bfcec5; border-radius: 6px; background: white; padding: 8px 13px; white-space: nowrap; font-size: 13px; cursor: pointer; }
+.quiet-button:hover { background: #eef6f0; }
+.account-main { margin: 56px auto; width: min(720px, calc(100% - 40px)); }
+.profile-card { background: #fff; border: 1px solid #dce6df; border-radius: 10px; margin-top: 20px; padding: 24px; }
+.profile-card h2 { font-size: 16px; font-weight: 600; margin-bottom: 18px; }
+.profile-card dl { display: grid; grid-template-columns: auto 1fr; gap: 10px 22px; font-size: 14px; }
+.profile-card dt { color: #516259; }
+.profile-card dd { overflow-wrap: anywhere; }
+.session-status { min-height: 100svh; display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center; }
+
 @media (max-width: 540px) {
   .page-header { padding: 24px; }
   .header-caption { display: none; }

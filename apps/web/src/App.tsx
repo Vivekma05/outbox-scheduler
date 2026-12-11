@@ -1,24 +1,85 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Brand } from './components/Brand';
 import { GoogleMark } from './components/GoogleMark';
-import { api } from './lib/api';
+import { api, ApiError } from './lib/api';
+import { Workspace, type Account } from './components/Workspace';
+
+const signInMessages: Record<string, string> = {
+  expired: 'That sign-in request expired. Please try again.',
+  cancelled: 'Google sign-in was cancelled.',
+  failed: 'Google could not verify your account. Please try again.',
+  unavailable: 'Sign-in is temporarily unavailable. Please try again.',
+};
 
 export function App() {
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => {
+    const reason = new URLSearchParams(location.search).get('signin') ?? '';
+    return Object.hasOwn(signInMessages, reason) ? signInMessages[reason]! : null;
+  });
+  const [account, setAccount] = useState<Account | null>(null);
+  const [phase, setPhase] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    async function restore() {
+      try {
+        const { user } = await api<{ user: Account }>('/auth/me');
+        if (!active) return;
+        setAccount(user);
+        history.replaceState(null, '', '/dashboard');
+      } catch (cause) {
+        if (!active) return;
+        if (!(cause instanceof ApiError && cause.status === 401)) {
+          setPhase('failed');
+          return;
+        }
+        history.replaceState(null, '', '/');
+      }
+      setPhase('ready');
+    }
+    void restore();
+    return () => { active = false; };
+  }, [attempt]);
+
+  useEffect(() => {
+    document.title = account ? 'Workspace · Outbox' : 'Sign in · Outbox';
+  }, [account]);
 
   async function signIn() {
     setPending(true);
     setError(null);
     try {
-      // Stage 1 deliberately returns 501. The next milestone replaces this with OAuth.
-      await api('/auth/google');
+      const { url } = await api<{ url: string }>('/auth/google');
+      window.location.assign(url);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to connect. Please try again.');
     } finally {
       setPending(false);
     }
   }
+
+  async function signOut() {
+    setPending(true);
+    setError(null);
+    try {
+      await api('/auth/logout', { method: 'POST' });
+      setAccount(null);
+      history.replaceState(null, '', '/');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not sign out. Please try again.');
+    } finally {
+      setPending(false);
+    }
+  }
+
+  if (phase === 'loading') return <main className="session-status" role="status">Opening your workspace…</main>;
+  if (phase === 'failed') return <main className="session-status">
+    <p role="alert">Could not load your workspace.</p>
+    <button className="quiet-button" onClick={() => { setPhase('loading'); setAttempt(value => value + 1); }}>Try again</button>
+  </main>;
+  if (account) return <Workspace account={account} pending={pending} error={error} onLogout={signOut} />;
 
   return (
     <div className="login-page">

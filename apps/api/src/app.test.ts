@@ -1,9 +1,14 @@
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
+import { openDatabase } from './db.js';
+import { AuthStore } from './auth/store.js';
 import { createApp } from './app.js';
 import { parseConfig } from './config.js';
 
-const app = createApp(parseConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' }));
+const config = parseConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' });
+const pool = openDatabase(config.DATABASE_URL);
+const app = createApp(config, new AuthStore(pool));
+afterAll(() => pool.end());
 
 describe('API boundary', () => {
   it('reports liveness without claiming database or queue readiness', async () => {
@@ -13,10 +18,10 @@ describe('API boundary', () => {
     expect(res.headers['x-powered-by']).toBeUndefined();
   });
 
-  it('does not simulate a successful login before OAuth is implemented', async () => {
+  it('reports missing Google credentials without creating a session', async () => {
     const res = await request(app).get('/api/auth/google');
-    expect(res.status).toBe(501);
-    expect(res.body.error.code).toBe('AUTH_NOT_IMPLEMENTED');
+    expect(res.status).toBe(503);
+    expect(res.body.error.code).toBe('GOOGLE_UNCONFIGURED');
     expect(res.headers['set-cookie']).toBeUndefined();
   });
 
