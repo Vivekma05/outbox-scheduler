@@ -6,9 +6,14 @@ import { pinoHttp } from 'pino-http';
 import type { AppConfig } from './config.js';
 import { authRoutes } from './auth/routes.js';
 import { googleProvider, type GoogleProvider } from './auth/google.js';
-import type { AuthStore } from './auth/store.js';
+import type { Pool } from 'pg';
+import { AuthStore } from './auth/store.js';
+import { schedulerRoutes } from './scheduler/routes.js';
+import { loadSenders } from './scheduler/senders.js';
 
-export function createApp(config: AppConfig, store: AuthStore, provider: GoogleProvider | undefined = googleProvider(config)) {
+export function createApp(config: AppConfig, pool: Pool, provider: GoogleProvider | undefined = googleProvider(config),
+  senders = loadSenders(config.ETHEREAL_SENDERS_FILE)) {
+  const store = new AuthStore(pool);
   const app = express();
   app.disable('x-powered-by');
   app.use(helmet());
@@ -32,6 +37,7 @@ export function createApp(config: AppConfig, store: AuthStore, provider: GoogleP
   });
 
   app.use('/api/auth', authRoutes(config, store, provider));
+  app.use('/api/mail', schedulerRoutes(pool, config, store, senders));
 
   app.use((_req, res) => {
     res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Endpoint not found.' } });

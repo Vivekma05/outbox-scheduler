@@ -2,6 +2,7 @@ import { parseCookie } from 'cookie';
 import { Router, type CookieOptions } from 'express';
 import type { AppConfig } from '../config.js';
 import type { GoogleProvider } from './google.js';
+import { sessionCookie, sessionToken } from './session.js';
 import { ATTEMPT_MS, SESSION_MS, type AuthStore } from './store.js';
 
 export function authRoutes(config: AppConfig, store: AuthStore, google?: GoogleProvider) {
@@ -9,7 +10,7 @@ export function authRoutes(config: AppConfig, store: AuthStore, google?: GoogleP
   const secure = new URL(config.GOOGLE_REDIRECT_URI).protocol === 'https:';
   const cookie: CookieOptions = { path: '/', sameSite: 'lax', httpOnly: true, secure };
   const attempt = secure ? '__Host-outbox_flow' : 'outbox_flow';
-  const session = secure ? '__Host-outbox_session' : 'outbox_session';
+  const session = sessionCookie(config);
   const redirect = (reason: string) => new URL('/?signin=' + reason, config.WEB_ORIGIN).href;
   router.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
@@ -54,7 +55,7 @@ export function authRoutes(config: AppConfig, store: AuthStore, google?: GoogleP
   });
 
   router.get('/me', async (req, res) => {
-    const token = parseCookie(req.headers.cookie ?? '')[session];
+    const token = sessionToken(req, config);
     const user = token && await store.account(token);
     if (!user) {
       if (token) res.clearCookie(session, cookie);
@@ -67,7 +68,7 @@ export function authRoutes(config: AppConfig, store: AuthStore, google?: GoogleP
     if (req.get('origin') !== config.WEB_ORIGIN) {
       return res.status(403).json({ error: { code: 'ORIGIN_MISMATCH', message: 'Open your workspace to sign out.' } });
     }
-    const token = parseCookie(req.headers.cookie ?? '')[session];
+    const token = sessionToken(req, config);
     if (token) await store.signOut(token);
     res.clearCookie(session, cookie);
     res.json({ ok: true });

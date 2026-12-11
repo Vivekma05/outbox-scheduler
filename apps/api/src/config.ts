@@ -15,6 +15,11 @@ const schema = z.object({
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   GOOGLE_REDIRECT_URI: z.url().default('http://localhost:4000/api/auth/google/callback'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  REDIS_URL: z.url({ protocol: /^rediss?$/ }).default('redis://127.0.0.1:6379'),
+  ETHEREAL_SENDERS_FILE: z.string().min(1).default('.local/ethereal-senders.json'),
+  WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(100).default(5),
+  MIN_SEND_DELAY_MS: z.coerce.number().int().min(1).max(86_400_000).default(2000),
+  MAX_EMAILS_PER_HOUR_PER_SENDER: z.coerce.number().int().min(1).max(100_000).default(200),
 });
 
 export function parseConfig(env: Record<string, string | undefined>) {

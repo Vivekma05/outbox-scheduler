@@ -1,13 +1,12 @@
 import request from 'supertest';
 import { afterAll, describe, expect, it } from 'vitest';
 import { openDatabase } from './db.js';
-import { AuthStore } from './auth/store.js';
 import { createApp } from './app.js';
 import { parseConfig } from './config.js';
 
 const config = parseConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' });
 const pool = openDatabase(config.DATABASE_URL);
-const app = createApp(config, new AuthStore(pool));
+const app = createApp(config, pool);
 afterAll(() => pool.end());
 
 describe('API boundary', () => {

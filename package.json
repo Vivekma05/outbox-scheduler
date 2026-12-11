@@ -16,6 +16,8 @@
     "test": "npm run test -w @outbox/api",
     "test:e2e": "playwright test",
     "db:migrate": "npm run migrate -w @outbox/api",
+    "worker": "npm run worker -w @outbox/api",
+    "smtp:setup": "node scripts/create-senders.mjs",
     "check": "npm run typecheck && npm test && npm run build",
     "infra:up": "docker compose up -d --wait",
     "infra:down": "docker compose down"

@@ -22,7 +22,7 @@ describe.skipIf(!connectionString)('OAuth routes with PostgreSQL', () => {
   const admin = new Pool({ connectionString });
   const poolOptions = { connectionString, options: '-c search_path=' + schema };
   const pool = new Pool(poolOptions);
-  const app = createApp(config, new AuthStore(pool), provider);
+  const app = createApp(config, pool, provider);
 
   beforeAll(async () => {
     await admin.query('CREATE SCHEMA ' + schema);
@@ -65,7 +65,7 @@ describe.skipIf(!connectionString)('OAuth routes with PostgreSQL', () => {
     await second.agent.get('/api/auth/google/callback').query({ state: second.state, code: 'bob' });
     const newPool = new Pool(poolOptions);
     try {
-      const restarted = createApp(config, new AuthStore(newPool), provider);
+      const restarted = createApp(config, newPool, provider);
       const profile = await request(restarted).get('/api/auth/me').set('Cookie', sessionCookie).expect(200);
       expect(profile.body.user.email).toBe('alice@example.test');
       await request(restarted).post('/api/auth/logout').set('Cookie', sessionCookie)

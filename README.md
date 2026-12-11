@@ -2,7 +2,7 @@
 
 A full-stack email scheduling assignment for Outbox Labs. Built incrementally with TypeScript, Express, React, and Tailwind CSS.
 
-## Current milestone: accounts and sessions
+## Current milestone: reliable email delivery
 
 Implemented:
 
@@ -15,12 +15,14 @@ Implemented:
 - Google sign-in with the authorization code flow, PKCE, and a verified OpenID Connect identity.
 - A signed-in workspace with the user's name, email, Google avatar (or initial), and sign-out.
 - PostgreSQL migrations for accounts, single-use login attempts, and revocable sessions.
+- An authenticated scheduling API, per-user scheduled and sent lists, and an independent BullMQ worker.
+- Multiple Ethereal test mailboxes, delivery previews, per-mailbox throttling and per-campaign limits.
 
-Email scheduling, the scheduled/sent lists, search, and Slack integration are planned for later milestones.
+The compose and list screens, Elasticsearch search, queue dashboard and Slack notifications are planned for later milestones.
 
 ## Run locally
 
-Use Node.js 22.12+, npm 10+, and PostgreSQL. Choose one database setup below.
+Use Node.js 22.12+, npm 10+, PostgreSQL and Redis. Choose one database setup below.
 
 From this directory:
 
@@ -29,10 +31,10 @@ npm ci
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-**Docker Compose.** The example database URL works with the bundled PostgreSQL service. Start just this service for sign-in:
+**Docker Compose.** The example URLs work with the bundled services.
 
 ```powershell
-docker compose up -d --wait postgres
+docker compose up -d --wait postgres redis
 ```
 
 **Windows with PostgreSQL installed.** Start a separate loopback-only cluster with the supplied script. It stores data in the ignored `.local/pg-dev` folder. Set `DATABASE_URL=postgresql://outbox:outbox_local_only@127.0.0.1:55432/postgres` in the root `.env`.
@@ -43,18 +45,64 @@ powershell -NoProfile -ExecutionPolicy RemoteSigned -File scripts/local-db.ps1
 
 To stop this cluster, run the same command with `-Action stop`. Start it again with the original command after restarting Windows.
 
-Set your Google credentials using the setup below, then run:
+**Redis on Windows.** Use an existing Redis 7+ instance with AOF persistence and `maxmemory-policy noeviction`, or run the Compose Redis service. For a portable setup, extract the x64 MSYS2 archive from [Redis for Windows](https://github.com/redis-windows/redis-windows/releases/tag/8.12.2) under `.local/redis-runtime`. Verify its SHA-256 against the release page. In a separate PowerShell window, start the loopback-only server and leave it running.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File scripts/local-redis.ps1
+```
+
+**API and web app.** Configure Google using the steps below. The SMTP setup command registers two disposable accounts with [Ethereal](https://ethereal.email/), then saves their labels and credentials in the ignored file `.local/ethereal-senders.json`. Running the command again keeps existing mailboxes. Keep this file private. To supply existing Ethereal mailboxes, set `ETHEREAL_SENDERS_FILE` to a JSON array file with one `{ "user": "address", "pass": "password", "label": "display name" }` object per mailbox. Relative paths start at the repository root.
 
 ```powershell
 npm run db:migrate
+npm run smtp:setup
 npm run dev
 ```
 
 Open http://localhost:5173 and choose **Continue with Google**. The callback opens `/dashboard`. Refresh the page to restore the session and use **Sign out** to revoke it. Restart the API after editing `.env`. API liveness is available at http://localhost:4000/api/health.
 
-For the remaining local services, use `npm run infra:up`. Stop Compose with `npm run infra:down`. Named volumes retain the data.
+**Worker.** In another terminal, from the same directory, run `npm run worker`. The API and worker read the same root `.env` and sender file on startup. Restart both after changing either file. SMTP uses STARTTLS on `smtp.ethereal.email:587`. Ethereal captures messages in a test inbox.
+
+Use `npm run infra:up` for the complete Compose stack including Elasticsearch. Stop Compose with `npm run infra:down`. Named volumes retain the data.
 
 These Docker settings are for local development. Ports bind to localhost. Elasticsearch security is disabled locally, and PostgreSQL has a development password; configure production authentication and secrets before exposing any service.
+
+## Scheduling API
+
+Sign in at `http://localhost:5173` and use the session cookie on the following routes. In an API client, send the configured web origin as the `Origin` header on POST requests. The browser sets it automatically.
+
+| Method and route | Result |
+| --- | --- |
+| `GET /api/mail/senders` | Shared test mailbox addresses and labels, minimum spacing and hourly cap |
+| `POST /api/mail/schedules` | One durable campaign and one delivery per distinct address |
+| `GET /api/mail/emails?view=scheduled&offset=0` | Scheduled or in-flight deliveries, earliest due time first |
+| `GET /api/mail/emails?view=sent&offset=0` | Sent, failed and uncertain deliveries, most recent first |
+
+For example, send the following JSON with `Content-Type: application/json` and an `Idempotency-Key` such as `demo-001`. Replace the sender with an address from the first route and choose an ISO timestamp with a time zone. Past times become eligible immediately.
+
+```json
+{
+  "sender": "your-mailbox@ethereal.email",
+  "recipients": ["one@example.invalid", "two@example.invalid"],
+  "subject": "Schedule check",
+  "body": "Testing the delivery pipeline.",
+  "startAt": "2030-04-10T10:00:00+05:30",
+  "delayMs": 5000,
+  "hourlyLimit": 20
+}
+```
+
+The first submission returns HTTP 201 with `id` and `recipientCount`. Retry with the same key and payload to recover the result with HTTP 200. Changing the payload under an existing key returns HTTP 409. A different user can independently reuse the same key. Each list returns up to 50 rows in `items` and a nullable `nextOffset`. The sender catalog is shared across this deployment. Session ownership determines which deliveries and preview links each user can see.
+
+## Delivery and recovery
+
+- **Persistence.** A single PostgreSQL transaction writes the campaign and up to 5,000 normalized, deduplicated deliveries, subject to the 1 MB request limit. Delivery rows also serve as the transactional outbox. The API can accept work while Redis or the worker is offline.
+- **Ordering and load.** The worker checks the outbox every second, claims up to 200 campaign heads using `SKIP LOCKED`, and adds delayed BullMQ jobs keyed by delivery UUID. A 1,000-recipient campaign keeps its order with one outstanding job at a time. Separate campaigns can progress in parallel. No cron service is required. The scheduled time is the earliest eligible time. Queue backlog, polling, throttling and SMTP latency can move actual delivery later.
+- **Recovery.** Redis uses AOF with a one-second flush interval. A publisher crash leaves a five-second claim. The relay checks overdue jobs again after 30 seconds and republishes pending work on worker restart. The delivery UUID deduplicates queue entries. The worker checks the database status under a row lock before touching SMTP.
+- **Concurrency and quotas.** Each worker defaults to five concurrent jobs. All processes share a PostgreSQL row per physical sender. One worker at a time reserves that mailbox. Once SMTP finishes the mailbox waits at least two seconds or the selected campaign delay, whichever is longer. Quotas count admitted attempts, including rejected attempts, against the campaign limit and the sender cap (default 200 per fixed UTC hour). Overflow moves to the next UTC hour using BullMQ delayed jobs. Thresholds are recorded in `limit_events` for the later Slack integration.
+- **Retries.** Temporary SMTP rejections retry after 5 and 10 seconds, subject to quotas. Permanent rejections finish as `failed`. A dropped connection after handoff or a worker crash can leave SMTP acceptance ambiguous. After five minutes the relay marks an abandoned handoff `uncertain` for manual review. This favors avoiding duplicate messages at the cost of potentially leaving an unconfirmed email unsent. The deterministic Message-ID can help identify a delivery in Ethereal.
+
+Set `REDIS_URL`, `WORKER_CONCURRENCY`, `MIN_SEND_DELAY_MS` and `MAX_EMAILS_PER_HOUR_PER_SENDER` consistently across instances. The defaults are in `.env.example`.
 
 ## Verify
 
@@ -67,10 +115,19 @@ This runs TypeScript checks, API tests, and production builds. Set `TEST_DATABAS
 ```powershell
 # For the local Windows cluster started above:
 $env:TEST_DATABASE_URL='postgresql://outbox:outbox_local_only@127.0.0.1:55432/postgres'
+$env:TEST_REDIS_URL='redis://127.0.0.1:6379'
 npm run check
 ```
 
-The identity tests exercise Google's verification library with a local signing key. The database suite substitutes the external Google exchange and checks single-use callbacks, account isolation, persistence across API instances, expiry, and logout. A live account check requires a Google OAuth client and browser consent.
+The identity tests exercise Google's verification library with a local signing key. The database suite substitutes the external Google exchange and checks single-use callbacks, account isolation, persistence across API instances, expiry, and logout. The scheduler tests cover concurrent duplicate submissions for 1,000 recipients, rate limiting, spacing, SMTP errors and crash recovery. With both test URLs set, two BullMQ workers recover a lost Redis job in a separate queue. The default suite uses a local test transport.
+
+For an optional live SMTP check, keep both test URLs set and run the commands below. The test uses an isolated session, schedules one synthetic message for a reserved `.invalid` address, restarts the worker while the job is delayed and verifies that Ethereal returns a preview with one delivery attempt.
+
+```powershell
+$env:TEST_ETHEREAL='1'
+npm run test -w @outbox/api -- src/scheduler/ethereal.test.ts
+Remove-Item Env:TEST_ETHEREAL
+```
 
 For desktop and mobile browser checks:
 
@@ -87,6 +144,8 @@ Playwright exercises the anonymous session route and uses browser fixtures for i
 apps/
   api/src/
     auth/            Google token verification, login routes, account and session SQL
+    scheduler/       Batch creation, delivery limits, outbox relay and SMTP transport
+    worker.ts        BullMQ worker entry point
     db.ts            Connection pool and transaction-protected migration runner
     app.ts           HTTP routes and middleware
     app.test.ts      API boundary and configuration checks
@@ -139,8 +198,6 @@ The later integration will authorize each user through Slack and store the resul
 
 1. **Foundation** — workspace, local services, API skeleton, login UI.
 2. **Authentication and data model (implemented)** — Google OAuth, persistent sessions, migrations, user isolation.
-3. **Reliable delivery** — transactional outbox, BullMQ worker, Ethereal senders, restart handling, distributed throttling, and explicit handling of ambiguous SMTP delivery.
+3. **Reliable delivery (implemented)** — transactional outbox, BullMQ worker, Ethereal senders, restart handling, distributed throttling, and explicit handling of ambiguous SMTP delivery.
 4. **Email dashboard** — compose, lead-file parsing, scheduled/sent views, search, and queue visibility.
 5. **Slack and verification** — OAuth, live rate-limit alerts, integration tests, restart/load checks, and demo instructions.
-
-Commit and review each completed milestone before proceeding. Future capabilities above are plans, not claims of completed functionality.
