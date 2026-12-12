@@ -2,6 +2,8 @@
 
 A full-stack email scheduling assignment for Outbox Labs. Built incrementally with TypeScript, Express, React, and Tailwind CSS.
 
+[Watch the narrated demo (2 min 8 sec)](demo/outbox-scheduler.mp4). Follow two scheduled emails through an API and worker restart, then see the first delivery in Sent and Slack's acknowledgement when the sender reaches its hourly limit.
+
 ## Email scheduling and Slack notifications
 
 Implemented:
